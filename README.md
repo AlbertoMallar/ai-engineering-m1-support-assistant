@@ -157,11 +157,13 @@ pi/
 
 ## Técnica de prompt engineering
 
-La aplicación utilizará few-shot prompting.
+La aplicación conservará un prompt zero-shot como línea base simple, rápida y de menor consumo.
 
-El prompt incluirá instrucciones y ejemplos para enseñar al modelo a responder respetando un contrato JSON estable.
+La variante principal será un prompt few-shot, con instrucciones y ejemplos para mejorar la consistencia, el estilo y la adherencia al contrato JSON.
 
-La técnica y sus decisiones de diseño se documentarán en el informe final.
+Más adelante se compararán ambas variantes considerando calidad de respuesta, tokens, latencia y costo.
+
+Esas ejecuciones comparativas todavía no fueron realizadas, por lo que no corresponde informar resultados ni conclusiones definitivas en esta etapa.
 
 ## Métricas previstas
 
