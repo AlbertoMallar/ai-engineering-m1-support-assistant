@@ -2,20 +2,21 @@
 
 Aplicación desarrollada como Proyecto Integrador del Módulo 1 de AI Engineering.
 
-El proyecto implementará una herramienta de línea de comandos que recibirá una consulta o ticket de soporte al cliente y utilizará la API de OpenAI para devolver una respuesta estructurada en formato JSON.
+El proyecto implementará una herramienta de línea de comandos que recibirá una consulta o ticket de soporte al cliente y, en etapas posteriores, utilizará la API de OpenAI para devolver una respuesta estructurada en formato JSON.
 
-La respuesta incluirá:
+En la etapa actual, el contrato de respuesta incluye:
 
 - Una respuesta breve para el usuario.
 - Una estimación de confianza.
 - Acciones recomendadas.
-- Métricas de tokens, latencia y costo estimado.
+
+La integración con OpenAI y el registro de métricas todavía están pendientes.
 
 ## Estado del proyecto
 
 Proyecto en desarrollo.
 
-Actualmente se encuentra configurado el entorno inicial de Python, las dependencias y la estructura del repositorio.
+Actualmente se encuentra configurado el entorno inicial de Python, las dependencias, la estructura del repositorio y la validación local del contrato JSON de respuesta.
 
 ## Tecnologías utilizadas
 
@@ -31,7 +32,6 @@ Para ejecutar el proyecto es necesario tener instalado:
 
 - Python 3.12 o superior.
 - Git.
-- Una API key válida de OpenAI.
 
 ## Instalación en Windows
 
@@ -85,23 +85,59 @@ OPENAI_MODEL=modelo_elegido
 
 El archivo `.env` contiene información privada y no debe subirse al repositorio.
 
+Esta configuración queda preparada para futuras etapas. La validación local del contrato JSON no realiza llamadas a OpenAI.
+
 ## Ejecución
 
 La aplicación todavía se encuentra en desarrollo.
 
 El comando definitivo de ejecución se agregará cuando esté implementado `src/run_query.py`.
 
+## Contrato JSON actual
+
+La validación local implementada espera un objeto Python ya parseado con esta estructura:
+
+```json
+{
+  "answer": "Texto no vacío",
+  "confidence": 0.85,
+  "actions": ["Acción 1", "Acción 2"]
+}
+```
+
+Reglas de validación actuales:
+
+- La raíz debe ser un diccionario.
+- Deben existir exactamente las claves `answer`, `confidence` y `actions`.
+- No se permiten claves faltantes ni adicionales.
+- `answer` debe ser un string no vacío ni compuesto solo por espacios.
+- `confidence` debe ser `int` o `float`.
+- `confidence` no acepta `True` ni `False`.
+- `confidence` debe estar entre `0` y `1`, inclusive.
+- `actions` debe ser una lista.
+- `actions` puede contener entre `0` y `3` elementos.
+- Cada acción debe ser un string no vacío ni compuesto solo por espacios.
+- Si alguna regla falla, se levanta `ValueError` con un mensaje claro.
+
 ## Tests
 
-Los tests se ejecutarán mediante:
+Los tests se ejecutan mediante:
 
 ```powershell
 python -m pytest
 ```
 
-Los primeros tests se agregarán durante la implementación del contrato JSON.
+La validación local del contrato JSON ya cuenta con tests automatizados en `pytest`.
 
-## Estructura prevista
+Actualmente se prueban:
+
+- Respuestas válidas.
+- Campos incorrectos o faltantes.
+- Tipos y rangos inválidos.
+- Textos vacíos o compuestos solo por espacios.
+- Que el validador no modifique el objeto original.
+
+## Estructura actual del proyecto
 
 ```text
 pi/
@@ -109,7 +145,10 @@ pi/
 ├── prompts/
 ├── reports/
 ├── src/
+│   ├── __init__.py
+│   └── contract_validator.py
 ├── tests/
+│   └── test_contract_validator.py
 ├── .env.example
 ├── .gitignore
 ├── README.md
@@ -140,4 +179,4 @@ El proyecto podrá incorporar posteriormente un mecanismo opcional de moderació
 
 ## Limitaciones actuales
 
-La aplicación todavía no realiza llamadas a la API ni genera respuestas. Estas funcionalidades se incorporarán durante las siguientes etapas del desarrollo.
+La aplicación todavía no realiza llamadas a la API de OpenAI, no registra métricas y todavía no incluye `src/run_query.py`. Estas funcionalidades se incorporarán durante las siguientes etapas del desarrollo.
