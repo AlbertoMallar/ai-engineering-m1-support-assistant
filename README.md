@@ -2,7 +2,9 @@
 
 Aplicación desarrollada como Proyecto Integrador del Módulo 1 de AI Engineering.
 
-El proyecto implementará una herramienta de línea de comandos que recibirá una consulta o ticket de soporte al cliente y, en etapas posteriores, utilizará la API de OpenAI para devolver una respuesta estructurada en formato JSON.
+El proyecto implementa una herramienta de línea de comandos que recibe una consulta o ticket de soporte al cliente y cuenta con una integración mínima con la API de OpenAI para devolver una respuesta estructurada en formato JSON.
+
+En esta etapa ya está resuelto el flujo básico desde la terminal: cargar el prompt principal, enviar la consulta al modelo, validar la respuesta JSON y mostrarla de forma legible. De todos modos, en este entorno todavía no se ejecutó una llamada real con credenciales válidas.
 
 En la etapa actual, el contrato de respuesta incluye:
 
@@ -10,13 +12,13 @@ En la etapa actual, el contrato de respuesta incluye:
 - Una estimación de confianza.
 - Acciones recomendadas.
 
-La integración con OpenAI y el registro de métricas todavía están pendientes.
+El registro de métricas, el cálculo de costos y otras extensiones todavía están pendientes.
 
 ## Estado del proyecto
 
 Proyecto en desarrollo.
 
-Actualmente se encuentra configurado el entorno inicial de Python, las dependencias, la estructura del repositorio y la validación local del contrato JSON de respuesta.
+Actualmente se encuentra implementada la integración mínima con OpenAI, la carga del prompt few-shot principal, la validación local del contrato JSON de respuesta y la ejecución desde CLI.
 
 ## Tecnologías utilizadas
 
@@ -32,6 +34,9 @@ Para ejecutar el proyecto es necesario tener instalado:
 
 - Python 3.12 o superior.
 - Git.
+- Una API key válida de OpenAI para realizar llamadas reales a la API.
+
+Los tests automatizados no requieren una API key y no realizan llamadas de red.
 
 ## Instalación en Windows
 
@@ -80,18 +85,23 @@ Después, abrir `.env` y completar:
 
 ```env
 OPENAI_API_KEY=tu_api_key
-OPENAI_MODEL=modelo_elegido
+OPENAI_MODEL=gpt-4.1-mini
 ```
 
 El archivo `.env` contiene información privada y no debe subirse al repositorio.
 
-Esta configuración queda preparada para futuras etapas. La validación local del contrato JSON no realiza llamadas a OpenAI.
+`OPENAI_MODEL=gpt-4.1-mini` es la configuración inicial recomendada para esta etapa.
 
 ## Ejecución
 
-La aplicación todavía se encuentra en desarrollo.
+La aplicación puede ejecutarse desde la terminal con:
 
-El comando definitivo de ejecución se agregará cuando esté implementado `src/run_query.py`.
+```powershell
+python -m src.run_query "No puedo acceder a mi cuenta"
+```
+
+El comando carga `prompts/main_prompt.txt`, carga el archivo `.env` ubicado en la raíz del proyecto y obtiene `OPENAI_API_KEY` y `OPENAI_MODEL` desde el entorno o desde ese archivo. Luego realiza la llamada al modelo y valida localmente el JSON antes de imprimirlo.
+Esta documentación describe la integración, pero no implica que en este repositorio ya se haya ejecutado una llamada real con credenciales válidas.
 
 ## Contrato JSON actual
 
@@ -136,6 +146,9 @@ Actualmente se prueban:
 - Tipos y rangos inválidos.
 - Textos vacíos o compuestos solo por espacios.
 - Que el validador no modifique el objeto original.
+- La llamada mínima al cliente de OpenAI sin usar la red.
+- La carga de `.env` y del prompt principal.
+- El flujo principal de CLI con éxito y errores controlados.
 
 ## Estructura actual del proyecto
 
@@ -143,12 +156,18 @@ Actualmente se prueban:
 pi/
 ├── metrics/
 ├── prompts/
+│   ├── main_prompt.txt
+│   └── zero_shot_prompt.txt
 ├── reports/
 ├── src/
 │   ├── __init__.py
-│   └── contract_validator.py
+│   ├── contract_validator.py
+│   ├── openai_client.py
+│   └── run_query.py
 ├── tests/
-│   └── test_contract_validator.py
+│   ├── test_contract_validator.py
+│   ├── test_openai_client.py
+│   └── test_run_query.py
 ├── .env.example
 ├── .gitignore
 ├── README.md
@@ -181,4 +200,4 @@ El proyecto podrá incorporar posteriormente un mecanismo opcional de moderació
 
 ## Limitaciones actuales
 
-La aplicación todavía no realiza llamadas a la API de OpenAI, no registra métricas y todavía no incluye `src/run_query.py`. Estas funcionalidades se incorporarán durante las siguientes etapas del desarrollo.
+La aplicación no registra métricas, no calcula costos, no exporta CSV, no compara prompts automáticamente y todavía no incorpora moderación ni mecanismos adicionales de seguridad. Estas funcionalidades se incorporarán durante las siguientes etapas del desarrollo.
