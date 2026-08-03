@@ -20,6 +20,8 @@ La comparación automática entre prompts y otras extensiones todavía están pe
 
 Proyecto en desarrollo.
 
+Además, el proyecto ya cuenta con un runner experimental reproducible para comparar `zero_shot` y `few_shot` con tickets sintéticos.
+
 Actualmente se encuentra implementada la integración mínima con OpenAI, la carga del prompt few-shot principal, la validación local del contrato JSON de respuesta, el enriquecimiento local con métricas de uso, la persistencia automática en CSV y la ejecución desde CLI.
 
 ## Tecnologías utilizadas
@@ -110,6 +112,43 @@ python -m src.run_query --prompt-variant zero_shot "No puedo acceder a mi cuenta
 Si no se informa `--prompt-variant`, la aplicación usa `few_shot` por defecto.
 
 El comando carga `prompts/main_prompt.txt` para `few_shot` o `prompts/zero_shot_prompt.txt` para `zero_shot`, carga el archivo `.env` ubicado en la raíz del proyecto y obtiene `OPENAI_API_KEY` y `OPENAI_MODEL` desde el entorno o desde ese archivo. Luego realiza la llamada al modelo, valida localmente el JSON, genera las métricas, agrega una fila en `metrics/query_runs.csv` si la ejecución fue exitosa e imprime la salida enriquecida.
+
+## Experimento reproducible
+
+El proyecto incluye un runner experimental para comparar `zero_shot` y `few_shot` con el mismo conjunto de tickets sintéticos.
+
+El dataset del experimento se encuentra en:
+
+`data/experiment_cases.json`
+
+Incluye estos 8 tipos de casos sintéticos:
+
+- `login`
+- `missing_confirmation`
+- `duplicate_charge`
+- `refund`
+- `outage`
+- `angry_customer`
+- `ambiguous_request`
+- `adversarial_input`
+
+El experimento se ejecuta mediante:
+
+```powershell
+python -m src.run_experiment
+```
+
+Opciones disponibles:
+
+- `--input`: permite indicar un dataset JSON alternativo. Predeterminado: `data/experiment_cases.json`.
+- `--output`: permite elegir el CSV experimental. Predeterminado: `reports/prompt_comparison_runs.csv`.
+- `--repetitions`: permite repetir cada caso una cantidad configurable de veces. Predeterminado: `1`.
+
+Por cada caso y repetición, el runner ejecuta primero `zero_shot` y después `few_shot`.
+
+El archivo `reports/prompt_comparison_runs.csv` registra tanto éxitos como errores. Ese reporte puede versionarse porque usa consultas sintéticas. En cambio, `metrics/query_runs.csv` sigue siendo privado e ignorado por Git para las ejecuciones manuales de la CLI principal.
+
+Una repetición por caso no constituye un benchmark. La latencia y las respuestas pueden variar entre corridas, por lo que todavía no corresponde afirmar que una variante sea mejor que la otra.
 
 ## Contrato JSON actual
 
@@ -273,28 +312,34 @@ Actualmente se prueban:
 - La persistencia CSV, incluyendo encabezado, filas, columnas y datos Unicode.
 - La carga de `.env`, la selección de variante de prompt y la resolución del archivo correspondiente.
 - El flujo principal de CLI con éxito, salida enriquecida y errores controlados.
+- El dataset del experimento y el runner experimental sin usar la red.
 
 ## Estructura actual del proyecto
 
 ```text
 pi/
+├── data/
+│   └── experiment_cases.json
 ├── metrics/
 │   └── query_runs.csv  # generado localmente e ignorado por Git
 ├── prompts/
 │   ├── main_prompt.txt
 │   └── zero_shot_prompt.txt
 ├── reports/
+│   └── prompt_comparison_runs.csv
 ├── src/
 │   ├── __init__.py
 │   ├── contract_validator.py
 │   ├── metrics.py
 │   ├── openai_client.py
 │   ├── run_recorder.py
+│   ├── run_experiment.py
 │   └── run_query.py
 ├── tests/
 │   ├── test_contract_validator.py
 │   ├── test_metrics.py
 │   ├── test_openai_client.py
+│   ├── test_run_experiment.py
 │   ├── test_run_recorder.py
 │   └── test_run_query.py
 ├── .env.example
@@ -311,7 +356,7 @@ La variante principal será un prompt few-shot, con instrucciones y ejemplos par
 
 Más adelante se compararán ambas variantes considerando calidad de respuesta, tokens, latencia y costo.
 
-Esa comparación zero-shot versus few-shot todavía no fue ejecutada en esta etapa, por lo que no corresponde informar resultados ni conclusiones definitivas.
+El runner experimental permite comparar ambas variantes con tickets sintéticos reproducibles, pero todavía no corresponde informar resultados ni conclusiones definitivas.
 
 ## Seguridad
 
@@ -319,4 +364,4 @@ El proyecto podrá incorporar posteriormente un mecanismo opcional de moderació
 
 ## Limitaciones actuales
 
-La aplicación ya registra ejecuciones exitosas en un CSV local, pero todavía no ejecuta comparaciones automáticas entre zero-shot y few-shot y no incorpora moderación ni mecanismos adicionales de seguridad.
+La aplicación ya registra ejecuciones exitosas en un CSV local y cuenta con un runner experimental reproducible, pero todavía faltan agregación estadística, evaluación de calidad y moderación o mecanismos adicionales de seguridad.
