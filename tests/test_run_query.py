@@ -8,6 +8,60 @@ import pytest
 from openai import OpenAIError
 
 from src import run_query
+from src.metrics import UsageMetrics
+from src.openai_client import OpenAICompletionResult
+
+
+def make_completion_result(
+    *,
+    raw_content: str = '{"answer":"Probá restablecer tu contraseña.","confidence":0.9,"actions":["Escalar si persiste"]}',
+    requested_model: str = "gpt-4.1-mini",
+    response_model: str = "gpt-4.1-mini-2025-04-14",
+    finish_reason: str = "stop",
+    prompt_tokens: int = 120,
+    cached_prompt_tokens: int = 80,
+    completion_tokens: int = 20,
+    total_tokens: int = 140,
+    latency_ms: float = 123.456,
+) -> OpenAICompletionResult:
+    return OpenAICompletionResult(
+        raw_content=raw_content,
+        requested_model=requested_model,
+        response_model=response_model,
+        finish_reason=finish_reason,
+        prompt_tokens=prompt_tokens,
+        cached_prompt_tokens=cached_prompt_tokens,
+        completion_tokens=completion_tokens,
+        total_tokens=total_tokens,
+        latency_ms=latency_ms,
+    )
+
+
+def make_usage_metrics(
+    *,
+    requested_model: str = "gpt-4.1-mini",
+    response_model: str = "gpt-4.1-mini-2025-04-14",
+    prompt_variant: str = "few_shot",
+    prompt_tokens: int = 120,
+    cached_prompt_tokens: int = 80,
+    completion_tokens: int = 20,
+    total_tokens: int = 140,
+    latency_ms: float = 123.46,
+    estimated_cost_usd: float = 0.000056,
+    finish_reason: str = "stop",
+) -> UsageMetrics:
+    return UsageMetrics(
+        requested_model=requested_model,
+        response_model=response_model,
+        prompt_variant=prompt_variant,
+        prompt_tokens=prompt_tokens,
+        cached_prompt_tokens=cached_prompt_tokens,
+        completion_tokens=completion_tokens,
+        total_tokens=total_tokens,
+        latency_ms=latency_ms,
+        estimated_cost_usd=estimated_cost_usd,
+        finish_reason=finish_reason,
+    )
 
 
 def test_parse_args_accepts_multiple_words() -> None:
@@ -36,10 +90,10 @@ def test_load_required_env_returns_values(monkeypatch: pytest.MonkeyPatch) -> No
 @pytest.mark.parametrize(
     ("api_key", "model", "expected_message"),
     [
-        ("", "gpt-4.1-mini", "Falta OPENAI_API_KEY"),
-        ("   ", "gpt-4.1-mini", "Falta OPENAI_API_KEY"),
-        ("sk-test", "", "Falta OPENAI_MODEL"),
-        ("sk-test", "   ", "Falta OPENAI_MODEL"),
+        ("", "gpt-4.1-mini", "Falta OPENAI_API_KEY en el entorno o en .env."),
+        ("   ", "gpt-4.1-mini", "Falta OPENAI_API_KEY en el entorno o en .env."),
+        ("sk-test", "", "Falta OPENAI_MODEL en el entorno o en .env."),
+        ("sk-test", "   ", "Falta OPENAI_MODEL en el entorno o en .env."),
     ],
 )
 def test_load_required_env_rejects_missing_values(
@@ -52,7 +106,7 @@ def test_load_required_env_rejects_missing_values(
     monkeypatch.setenv("OPENAI_API_KEY", api_key)
     monkeypatch.setenv("OPENAI_MODEL", model)
 
-    with pytest.raises(ValueError, match=expected_message):
+    with pytest.raises(ValueError, match=re.escape(expected_message)):
         run_query.load_required_env()
 
 
@@ -115,14 +169,58 @@ def test_parse_and_validate_response_rejects_invalid_json() -> None:
 def test_parse_and_validate_response_rejects_invalid_contract() -> None:
     raw_content = '{"answer":"","confidence":0.5,"actions":[]}'
 
-    with pytest.raises(ValueError, match="La respuesta del modelo no cumple el contrato:"):
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "La respuesta del modelo no cumple el contrato: "
+            "Field 'answer' must not be empty or whitespace only."
+        ),
+    ):
         run_query.parse_and_validate_response(raw_content)
 
 
-def test_main_returns_zero_and_prints_valid_json(
+def test_build_output_payload_returns_enriched_json_without_mutation() -> None:
+    validated_response = {
+        "answer": "Probá restablecer tu contraseña.",
+        "confidence": 0.9,
+        "actions": ["Escalar si persiste"],
+    }
+    original_response = {
+        "answer": validated_response["answer"],
+        "confidence": validated_response["confidence"],
+        "actions": list(validated_response["actions"]),
+    }
+    metrics = make_usage_metrics()
+
+    payload = run_query.build_output_payload(validated_response, metrics)
+
+    assert payload == {
+        "answer": "Probá restablecer tu contraseña.",
+        "confidence": 0.9,
+        "actions": ["Escalar si persiste"],
+            "metrics": {
+                "requested_model": "gpt-4.1-mini",
+                "response_model": "gpt-4.1-mini-2025-04-14",
+                "prompt_variant": "few_shot",
+                "prompt_tokens": 120,
+                "cached_prompt_tokens": 80,
+                "completion_tokens": 20,
+                "total_tokens": 140,
+                "latency_ms": 123.46,
+                "estimated_cost_usd": 0.000056,
+                "finish_reason": "stop",
+            },
+        }
+    assert validated_response == original_response
+    assert payload["actions"] is not validated_response["actions"]
+
+
+def test_main_returns_zero_and_prints_enriched_json(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     captured: dict[str, object] = {}
+    completion_result = make_completion_result()
+    usage_metrics = make_usage_metrics(estimated_cost_usd=0.000056)
 
     def fake_create_openai_client(api_key: str) -> object:
         captured["api_key"] = api_key
@@ -134,12 +232,21 @@ def test_main_returns_zero_and_prints_valid_json(
         model: str,
         system_prompt: str,
         ticket: str,
-    ) -> str:
+    ) -> OpenAICompletionResult:
         captured["client"] = client
         captured["model"] = model
         captured["system_prompt"] = system_prompt
         captured["ticket"] = ticket
-        return '{"answer":"Probá restablecer tu contraseña.","confidence":0.9,"actions":["Escalar si persiste"]}'
+        return completion_result
+
+    def fake_build_usage_metrics(
+        result: OpenAICompletionResult,
+        *,
+        prompt_variant: str,
+    ) -> UsageMetrics:
+        captured["metrics_result"] = result
+        captured["prompt_variant"] = prompt_variant
+        return usage_metrics
 
     monkeypatch.setattr(run_query, "load_required_env", lambda: ("sk-test", "gpt-4.1-mini"))
     monkeypatch.setattr(run_query, "load_prompt", lambda prompt_path: "prompt principal")
@@ -147,6 +254,7 @@ def test_main_returns_zero_and_prints_valid_json(
     monkeypatch.setattr(
         run_query, "request_support_response", fake_request_support_response
     )
+    monkeypatch.setattr(run_query, "build_usage_metrics", fake_build_usage_metrics)
 
     exit_code = run_query.main(["No", "puedo", "entrar"])
     captured_output = capsys.readouterr()
@@ -156,12 +264,26 @@ def test_main_returns_zero_and_prints_valid_json(
     assert captured["model"] == "gpt-4.1-mini"
     assert captured["system_prompt"] == "prompt principal"
     assert captured["ticket"] == "No puedo entrar"
+    assert captured["metrics_result"] == completion_result
+    assert captured["prompt_variant"] == "few_shot"
     assert captured_output.err == ""
     assert captured_output.out == json.dumps(
         {
             "answer": "Probá restablecer tu contraseña.",
             "confidence": 0.9,
             "actions": ["Escalar si persiste"],
+            "metrics": {
+                "requested_model": "gpt-4.1-mini",
+                "response_model": "gpt-4.1-mini-2025-04-14",
+                "prompt_variant": "few_shot",
+                "prompt_tokens": 120,
+                "cached_prompt_tokens": 80,
+                "completion_tokens": 20,
+                "total_tokens": 140,
+                "latency_ms": 123.46,
+                "estimated_cost_usd": 0.000056,
+                "finish_reason": "stop",
+            },
         },
         ensure_ascii=False,
         indent=2,
@@ -192,7 +314,7 @@ def test_main_returns_one_for_openai_sdk_error(
         model: str,
         system_prompt: str,
         ticket: str,
-    ) -> str:
+    ) -> OpenAICompletionResult:
         raise OpenAIError("SDK error")
 
     monkeypatch.setattr(
@@ -207,14 +329,24 @@ def test_main_returns_one_for_openai_sdk_error(
     assert "Error: SDK error" in captured_output.err
 
 
-def test_main_returns_one_for_invalid_json_response(
+def test_main_returns_one_for_model_without_configured_pricing(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(run_query, "load_required_env", lambda: ("sk-test", "gpt-4.1-mini"))
-    monkeypatch.setattr(run_query, "load_prompt", lambda prompt_path: "prompt principal")
-    monkeypatch.setattr(run_query, "create_openai_client", lambda api_key: object())
+    monkeypatch.setattr(run_query, "load_required_env", lambda: ("sk-test", "gpt-unknown"))
     monkeypatch.setattr(
-        run_query, "request_support_response", lambda client, **kwargs: "no es json"
+        run_query,
+        "load_prompt",
+        lambda prompt_path: (_ for _ in ()).throw(AssertionError("No debe cargar el prompt")),
+    )
+    monkeypatch.setattr(
+        run_query,
+        "create_openai_client",
+        lambda api_key: (_ for _ in ()).throw(AssertionError("No debe crear el cliente")),
+    )
+    monkeypatch.setattr(
+        run_query,
+        "request_support_response",
+        lambda client, **kwargs: (_ for _ in ()).throw(AssertionError("No debe llamar a OpenAI")),
     )
 
     exit_code = run_query.main(["Consulta"])
@@ -224,5 +356,95 @@ def test_main_returns_one_for_invalid_json_response(
     assert captured_output.out == ""
     assert (
         captured_output.err
-        == "Error: La respuesta del modelo no es JSON válido.\n"
+        == "Error: No hay precios configurados para el modelo: gpt-unknown\n"
+    )
+
+
+def test_main_returns_one_for_invalid_json_response(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(run_query, "load_required_env", lambda: ("sk-test", "gpt-4.1-mini"))
+    monkeypatch.setattr(run_query, "load_prompt", lambda prompt_path: "prompt principal")
+    monkeypatch.setattr(run_query, "create_openai_client", lambda api_key: object())
+    monkeypatch.setattr(
+        run_query,
+        "request_support_response",
+        lambda client, **kwargs: make_completion_result(raw_content="no es json"),
+    )
+    monkeypatch.setattr(
+        run_query,
+        "build_usage_metrics",
+        lambda result, **kwargs: (_ for _ in ()).throw(
+            AssertionError("No debe enriquecer si el JSON base es inválido")
+        ),
+    )
+
+    exit_code = run_query.main(["Consulta"])
+    captured_output = capsys.readouterr()
+
+    assert exit_code == 1
+    assert captured_output.out == ""
+    assert captured_output.err == "Error: La respuesta del modelo no es JSON válido.\n"
+
+
+def test_main_validates_the_base_contract_before_enriching_output(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(run_query, "load_required_env", lambda: ("sk-test", "gpt-4.1-mini"))
+    monkeypatch.setattr(run_query, "load_prompt", lambda prompt_path: "prompt principal")
+    monkeypatch.setattr(run_query, "create_openai_client", lambda api_key: object())
+    monkeypatch.setattr(
+        run_query,
+        "request_support_response",
+        lambda client, **kwargs: make_completion_result(
+            raw_content='{"answer":"","confidence":0.9,"actions":[]}'
+        ),
+    )
+    monkeypatch.setattr(
+        run_query,
+        "build_usage_metrics",
+        lambda result, **kwargs: (_ for _ in ()).throw(
+            AssertionError("No debe enriquecer si el contrato base es inválido")
+        ),
+    )
+
+    exit_code = run_query.main(["Consulta"])
+    captured_output = capsys.readouterr()
+
+    assert exit_code == 1
+    assert captured_output.out == ""
+    assert (
+        "Error: La respuesta del modelo no cumple el contrato:"
+        in captured_output.err
+    )
+
+
+def test_main_returns_one_when_usage_metrics_are_missing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(run_query, "load_required_env", lambda: ("sk-test", "gpt-4.1-mini"))
+    monkeypatch.setattr(run_query, "load_prompt", lambda prompt_path: "prompt principal")
+    monkeypatch.setattr(run_query, "create_openai_client", lambda api_key: object())
+
+    def fake_request_support_response(
+        client: object,
+        *,
+        model: str,
+        system_prompt: str,
+        ticket: str,
+    ) -> OpenAICompletionResult:
+        raise ValueError("OpenAI no devolvió métricas de uso en la respuesta.")
+
+    monkeypatch.setattr(
+        run_query, "request_support_response", fake_request_support_response
+    )
+
+    exit_code = run_query.main(["Consulta"])
+    captured_output = capsys.readouterr()
+
+    assert exit_code == 1
+    assert captured_output.out == ""
+    assert (
+        captured_output.err
+        == "Error: OpenAI no devolvió métricas de uso en la respuesta.\n"
     )

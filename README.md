@@ -4,7 +4,9 @@ Aplicación desarrollada como Proyecto Integrador del Módulo 1 de AI Engineerin
 
 El proyecto implementa una herramienta de línea de comandos que recibe una consulta o ticket de soporte al cliente y cuenta con una integración mínima con la API de OpenAI para devolver una respuesta estructurada en formato JSON.
 
-En esta etapa ya está resuelto el flujo básico desde la terminal: cargar el prompt principal, enviar la consulta al modelo, validar la respuesta JSON y mostrarla de forma legible. De todos modos, en este entorno todavía no se ejecutó una llamada real con credenciales válidas.
+En esta etapa ya está resuelto el flujo básico desde la terminal: cargar el prompt principal, enviar la consulta al modelo, validar la respuesta JSON, enriquecer la salida con métricas de uso y mostrarla de forma legible.
+
+La primera llamada real con OpenAI ya fue exitosa y ocurrió antes de implementar esta etapa de métricas. Esta documentación describe la integración actual, pero todavía no incluye resultados obtenidos en una ejecución real con las métricas habilitadas.
 
 En la etapa actual, el contrato de respuesta incluye:
 
@@ -12,13 +14,13 @@ En la etapa actual, el contrato de respuesta incluye:
 - Una estimación de confianza.
 - Acciones recomendadas.
 
-El registro de métricas, el cálculo de costos y otras extensiones todavía están pendientes.
+La persistencia en CSV, la comparación automática entre prompts y otras extensiones todavía están pendientes.
 
 ## Estado del proyecto
 
 Proyecto en desarrollo.
 
-Actualmente se encuentra implementada la integración mínima con OpenAI, la carga del prompt few-shot principal, la validación local del contrato JSON de respuesta y la ejecución desde CLI.
+Actualmente se encuentra implementada la integración mínima con OpenAI, la carga del prompt few-shot principal, la validación local del contrato JSON de respuesta, el enriquecimiento local con métricas de uso y la ejecución desde CLI.
 
 ## Tecnologías utilizadas
 
@@ -101,11 +103,11 @@ python -m src.run_query "No puedo acceder a mi cuenta"
 ```
 
 El comando carga `prompts/main_prompt.txt`, carga el archivo `.env` ubicado en la raíz del proyecto y obtiene `OPENAI_API_KEY` y `OPENAI_MODEL` desde el entorno o desde ese archivo. Luego realiza la llamada al modelo y valida localmente el JSON antes de imprimirlo.
-Esta documentación describe la integración, pero no implica que en este repositorio ya se haya ejecutado una llamada real con credenciales válidas.
+Todavía no se documentan resultados de una ejecución real con las métricas habilitadas.
 
 ## Contrato JSON actual
 
-La validación local implementada espera un objeto Python ya parseado con esta estructura:
+El modelo debe devolver exclusivamente este contrato JSON base. La validación local implementada espera un objeto Python ya parseado con esta estructura:
 
 ```json
 {
@@ -129,6 +131,64 @@ Reglas de validación actuales:
 - Cada acción debe ser un string no vacío ni compuesto solo por espacios.
 - Si alguna regla falla, se levanta `ValueError` con un mensaje claro.
 
+## Salida enriquecida de la aplicación
+
+El contrato anterior corresponde únicamente a la respuesta emitida por el modelo.
+
+La aplicación valida primero ese contrato exacto y recién después agrega un objeto `metrics` a la salida final que imprime por terminal. De este modo, el contrato del modelo no se modifica y las métricas se calculan del lado de la aplicación.
+
+Ejemplo de salida final enriquecida:
+
+```json
+{
+  "answer": "Podés restablecer tu contraseña desde la pantalla de acceso. Si el problema sigue, necesitamos más datos para revisarlo.",
+  "confidence": 0.91,
+  "actions": [
+    "Solicitar captura del mensaje de error si el restablecimiento falla"
+  ],
+  "metrics": {
+    "requested_model": "gpt-4.1-mini",
+    "response_model": "gpt-4.1-mini-2025-04-14",
+    "prompt_variant": "few_shot",
+    "prompt_tokens": 812,
+    "cached_prompt_tokens": 640,
+    "completion_tokens": 46,
+    "total_tokens": 858,
+    "latency_ms": 742.31,
+    "estimated_cost_usd": 0.0002064,
+    "finish_reason": "stop"
+  }
+}
+```
+
+`estimated_cost_usd` es una estimación local calculada a partir de los tokens reportados por la API. No representa un dato oficial de facturación ni reemplaza la información que pueda mostrar la cuenta de OpenAI.
+
+## Métricas implementadas en esta etapa
+
+Por cada consulta exitosa, la salida enriquecida incluye:
+
+- `requested_model`
+- `response_model`
+- `prompt_variant`
+- `prompt_tokens`
+- `cached_prompt_tokens`
+- `completion_tokens`
+- `total_tokens`
+- `latency_ms`
+- `estimated_cost_usd`
+- `finish_reason`
+
+Los valores de tokens se obtienen directamente de `completion.usage`. La latencia se mide con `time.perf_counter()` alrededor de la llamada a la API, y `estimated_cost_usd` se calcula localmente a partir del modelo solicitado y de los precios configurados.
+
+Precios usados para `gpt-4.1-mini`:
+
+- Input: USD 0.40 por 1.000.000 de tokens.
+- Cached input: USD 0.10 por 1.000.000 de tokens.
+- Output: USD 1.60 por 1.000.000 de tokens.
+
+Fecha de verificación: `2026-08-03`.
+Fuente: documentación oficial de OpenAI para GPT-4.1 mini.
+
 ## Tests
 
 Los tests se ejecutan mediante:
@@ -137,7 +197,7 @@ Los tests se ejecutan mediante:
 python -m pytest
 ```
 
-La validación local del contrato JSON ya cuenta con tests automatizados en `pytest`.
+El proyecto cuenta con tests automatizados en `pytest` para el contrato JSON, la integración simulada con OpenAI, la extracción de métricas, el cálculo de costos y el flujo de la CLI.
 
 Actualmente se prueban:
 
@@ -147,8 +207,10 @@ Actualmente se prueban:
 - Textos vacíos o compuestos solo por espacios.
 - Que el validador no modifique el objeto original.
 - La llamada mínima al cliente de OpenAI sin usar la red.
+- La extracción de métricas, latencia y tokens sin llamadas reales.
+- El cálculo local de `estimated_cost_usd`.
 - La carga de `.env` y del prompt principal.
-- El flujo principal de CLI con éxito y errores controlados.
+- El flujo principal de CLI con éxito, salida enriquecida y errores controlados.
 
 ## Estructura actual del proyecto
 
@@ -162,10 +224,12 @@ pi/
 ├── src/
 │   ├── __init__.py
 │   ├── contract_validator.py
+│   ├── metrics.py
 │   ├── openai_client.py
 │   └── run_query.py
 ├── tests/
 │   ├── test_contract_validator.py
+│   ├── test_metrics.py
 │   ├── test_openai_client.py
 │   └── test_run_query.py
 ├── .env.example
@@ -182,17 +246,7 @@ La variante principal será un prompt few-shot, con instrucciones y ejemplos par
 
 Más adelante se compararán ambas variantes considerando calidad de respuesta, tokens, latencia y costo.
 
-Esas ejecuciones comparativas todavía no fueron realizadas, por lo que no corresponde informar resultados ni conclusiones definitivas en esta etapa.
-
-## Métricas previstas
-
-Por cada consulta se registrarán:
-
-- Tokens de entrada.
-- Tokens de salida.
-- Tokens totales.
-- Latencia en milisegundos.
-- Costo estimado en dólares.
+Esa comparación zero-shot versus few-shot todavía no fue ejecutada en esta etapa, por lo que no corresponde informar resultados ni conclusiones definitivas.
 
 ## Seguridad
 
@@ -200,4 +254,4 @@ El proyecto podrá incorporar posteriormente un mecanismo opcional de moderació
 
 ## Limitaciones actuales
 
-La aplicación no registra métricas, no calcula costos, no exporta CSV, no compara prompts automáticamente y todavía no incorpora moderación ni mecanismos adicionales de seguridad. Estas funcionalidades se incorporarán durante las siguientes etapas del desarrollo.
+La aplicación todavía no exporta CSV, no ejecuta comparaciones automáticas entre zero-shot y few-shot y no incorpora moderación ni mecanismos adicionales de seguridad. Las métricas actuales se calculan localmente y aún no corresponden a un registro histórico persistido.
