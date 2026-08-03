@@ -198,29 +198,30 @@ def test_build_output_payload_returns_enriched_json_without_mutation() -> None:
         "answer": "Probá restablecer tu contraseña.",
         "confidence": 0.9,
         "actions": ["Escalar si persiste"],
-            "metrics": {
-                "requested_model": "gpt-4.1-mini",
-                "response_model": "gpt-4.1-mini-2025-04-14",
-                "prompt_variant": "few_shot",
-                "prompt_tokens": 120,
-                "cached_prompt_tokens": 80,
-                "completion_tokens": 20,
-                "total_tokens": 140,
-                "latency_ms": 123.46,
-                "estimated_cost_usd": 0.000056,
-                "finish_reason": "stop",
-            },
-        }
+        "metrics": {
+            "requested_model": "gpt-4.1-mini",
+            "response_model": "gpt-4.1-mini-2025-04-14",
+            "prompt_variant": "few_shot",
+            "prompt_tokens": 120,
+            "cached_prompt_tokens": 80,
+            "completion_tokens": 20,
+            "total_tokens": 140,
+            "latency_ms": 123.46,
+            "estimated_cost_usd": 0.000056,
+            "finish_reason": "stop",
+        },
+    }
     assert validated_response == original_response
     assert payload["actions"] is not validated_response["actions"]
 
 
-def test_main_returns_zero_and_prints_enriched_json(
+def test_main_returns_zero_prints_json_and_records_csv_once(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     captured: dict[str, object] = {}
     completion_result = make_completion_result()
-    usage_metrics = make_usage_metrics(estimated_cost_usd=0.000056)
+    usage_metrics = make_usage_metrics()
+    record_calls: list[dict[str, object]] = []
 
     def fake_create_openai_client(api_key: str) -> object:
         captured["api_key"] = api_key
@@ -248,6 +249,22 @@ def test_main_returns_zero_and_prints_enriched_json(
         captured["prompt_variant"] = prompt_variant
         return usage_metrics
 
+    def fake_append_run_record(
+        csv_path: Path,
+        *,
+        ticket: str,
+        validated_response: dict[str, object],
+        metrics: UsageMetrics,
+    ) -> None:
+        record_calls.append(
+            {
+                "csv_path": csv_path,
+                "ticket": ticket,
+                "validated_response": validated_response,
+                "metrics": metrics,
+            }
+        )
+
     monkeypatch.setattr(run_query, "load_required_env", lambda: ("sk-test", "gpt-4.1-mini"))
     monkeypatch.setattr(run_query, "load_prompt", lambda prompt_path: "prompt principal")
     monkeypatch.setattr(run_query, "create_openai_client", fake_create_openai_client)
@@ -255,6 +272,7 @@ def test_main_returns_zero_and_prints_enriched_json(
         run_query, "request_support_response", fake_request_support_response
     )
     monkeypatch.setattr(run_query, "build_usage_metrics", fake_build_usage_metrics)
+    monkeypatch.setattr(run_query, "append_run_record", fake_append_run_record)
 
     exit_code = run_query.main(["No", "puedo", "entrar"])
     captured_output = capsys.readouterr()
@@ -266,6 +284,18 @@ def test_main_returns_zero_and_prints_enriched_json(
     assert captured["ticket"] == "No puedo entrar"
     assert captured["metrics_result"] == completion_result
     assert captured["prompt_variant"] == "few_shot"
+    assert record_calls == [
+        {
+            "csv_path": run_query.METRICS_CSV_PATH,
+            "ticket": "No puedo entrar",
+            "validated_response": {
+                "answer": "Probá restablecer tu contraseña.",
+                "confidence": 0.9,
+                "actions": ["Escalar si persiste"],
+            },
+            "metrics": usage_metrics,
+        }
+    ]
     assert captured_output.err == ""
     assert captured_output.out == json.dumps(
         {
@@ -288,6 +318,59 @@ def test_main_returns_zero_and_prints_enriched_json(
         ensure_ascii=False,
         indent=2,
     ) + "\n"
+
+
+def test_main_records_after_validating_contract_and_building_metrics(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    events: list[str] = []
+    validated_response = {
+        "answer": "Probá restablecer tu contraseña.",
+        "confidence": 0.9,
+        "actions": ["Escalar si persiste"],
+    }
+    usage_metrics = make_usage_metrics()
+
+    monkeypatch.setattr(run_query, "load_required_env", lambda: ("sk-test", "gpt-4.1-mini"))
+    monkeypatch.setattr(run_query, "load_prompt", lambda prompt_path: "prompt principal")
+    monkeypatch.setattr(run_query, "create_openai_client", lambda api_key: object())
+    monkeypatch.setattr(
+        run_query, "request_support_response", lambda client, **kwargs: make_completion_result()
+    )
+
+    def fake_parse_and_validate_response(raw_content: str) -> dict[str, object]:
+        events.append("parse")
+        return validated_response
+
+    def fake_build_usage_metrics(
+        result: OpenAICompletionResult,
+        *,
+        prompt_variant: str,
+    ) -> UsageMetrics:
+        events.append("metrics")
+        return usage_metrics
+
+    def fake_append_run_record(
+        csv_path: Path,
+        *,
+        ticket: str,
+        validated_response: dict[str, object],
+        metrics: UsageMetrics,
+    ) -> None:
+        events.append("record")
+
+    monkeypatch.setattr(
+        run_query, "parse_and_validate_response", fake_parse_and_validate_response
+    )
+    monkeypatch.setattr(run_query, "build_usage_metrics", fake_build_usage_metrics)
+    monkeypatch.setattr(run_query, "append_run_record", fake_append_run_record)
+
+    exit_code = run_query.main(["Consulta"])
+    captured_output = capsys.readouterr()
+
+    assert exit_code == 0
+    assert captured_output.err == ""
+    assert events == ["parse", "metrics", "record"]
 
 
 def test_main_returns_one_for_empty_query(
@@ -360,7 +443,7 @@ def test_main_returns_one_for_model_without_configured_pricing(
     )
 
 
-def test_main_returns_one_for_invalid_json_response(
+def test_main_returns_one_for_invalid_json_response_without_recording(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(run_query, "load_required_env", lambda: ("sk-test", "gpt-4.1-mini"))
@@ -373,9 +456,9 @@ def test_main_returns_one_for_invalid_json_response(
     )
     monkeypatch.setattr(
         run_query,
-        "build_usage_metrics",
-        lambda result, **kwargs: (_ for _ in ()).throw(
-            AssertionError("No debe enriquecer si el JSON base es inválido")
+        "append_run_record",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("No debe registrar si el JSON base es inválido")
         ),
     )
 
@@ -387,7 +470,7 @@ def test_main_returns_one_for_invalid_json_response(
     assert captured_output.err == "Error: La respuesta del modelo no es JSON válido.\n"
 
 
-def test_main_validates_the_base_contract_before_enriching_output(
+def test_main_returns_one_for_invalid_contract_without_recording(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(run_query, "load_required_env", lambda: ("sk-test", "gpt-4.1-mini"))
@@ -402,9 +485,9 @@ def test_main_validates_the_base_contract_before_enriching_output(
     )
     monkeypatch.setattr(
         run_query,
-        "build_usage_metrics",
-        lambda result, **kwargs: (_ for _ in ()).throw(
-            AssertionError("No debe enriquecer si el contrato base es inválido")
+        "append_run_record",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("No debe registrar si el contrato base es inválido")
         ),
     )
 
@@ -413,9 +496,64 @@ def test_main_validates_the_base_contract_before_enriching_output(
 
     assert exit_code == 1
     assert captured_output.out == ""
+    assert "Error: La respuesta del modelo no cumple el contrato:" in captured_output.err
+
+
+def test_main_returns_one_when_build_usage_metrics_fails_without_recording(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(run_query, "load_required_env", lambda: ("sk-test", "gpt-4.1-mini"))
+    monkeypatch.setattr(run_query, "load_prompt", lambda prompt_path: "prompt principal")
+    monkeypatch.setattr(run_query, "create_openai_client", lambda api_key: object())
+    monkeypatch.setattr(
+        run_query, "request_support_response", lambda client, **kwargs: make_completion_result()
+    )
+    monkeypatch.setattr(
+        run_query,
+        "build_usage_metrics",
+        lambda result, **kwargs: (_ for _ in ()).throw(
+            ValueError("No se pudieron construir las métricas.")
+        ),
+    )
+    monkeypatch.setattr(
+        run_query,
+        "append_run_record",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("No debe registrar si fallan las métricas")
+        ),
+    )
+
+    exit_code = run_query.main(["Consulta"])
+    captured_output = capsys.readouterr()
+
+    assert exit_code == 1
+    assert captured_output.out == ""
+    assert captured_output.err == "Error: No se pudieron construir las métricas.\n"
+
+
+def test_main_returns_one_when_csv_write_fails(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(run_query, "load_required_env", lambda: ("sk-test", "gpt-4.1-mini"))
+    monkeypatch.setattr(run_query, "load_prompt", lambda prompt_path: "prompt principal")
+    monkeypatch.setattr(run_query, "create_openai_client", lambda api_key: object())
+    monkeypatch.setattr(
+        run_query, "request_support_response", lambda client, **kwargs: make_completion_result()
+    )
+    monkeypatch.setattr(
+        run_query,
+        "append_run_record",
+        lambda *args, **kwargs: (_ for _ in ()).throw(OSError("disk full")),
+    )
+
+    exit_code = run_query.main(["Consulta"])
+    captured_output = capsys.readouterr()
+
+    assert exit_code == 1
+    assert captured_output.out == ""
     assert (
-        "Error: La respuesta del modelo no cumple el contrato:"
-        in captured_output.err
+        captured_output.err
+        == "Error: No se pudo guardar el registro CSV: disk full\n"
     )
 
 
@@ -425,18 +563,12 @@ def test_main_returns_one_when_usage_metrics_are_missing(
     monkeypatch.setattr(run_query, "load_required_env", lambda: ("sk-test", "gpt-4.1-mini"))
     monkeypatch.setattr(run_query, "load_prompt", lambda prompt_path: "prompt principal")
     monkeypatch.setattr(run_query, "create_openai_client", lambda api_key: object())
-
-    def fake_request_support_response(
-        client: object,
-        *,
-        model: str,
-        system_prompt: str,
-        ticket: str,
-    ) -> OpenAICompletionResult:
-        raise ValueError("OpenAI no devolvió métricas de uso en la respuesta.")
-
     monkeypatch.setattr(
-        run_query, "request_support_response", fake_request_support_response
+        run_query,
+        "request_support_response",
+        lambda client, **kwargs: (_ for _ in ()).throw(
+            ValueError("OpenAI no devolvió métricas de uso en la respuesta.")
+        ),
     )
 
     exit_code = run_query.main(["Consulta"])

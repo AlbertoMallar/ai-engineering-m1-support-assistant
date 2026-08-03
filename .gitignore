@@ -14,3 +14,6 @@ __pycache__/
 
 # Logs
 *.log
+
+# Registros locales de ejecuciones
+metrics/query_runs.csv

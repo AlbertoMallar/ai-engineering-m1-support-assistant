@@ -4,9 +4,9 @@ Aplicación desarrollada como Proyecto Integrador del Módulo 1 de AI Engineerin
 
 El proyecto implementa una herramienta de línea de comandos que recibe una consulta o ticket de soporte al cliente y cuenta con una integración mínima con la API de OpenAI para devolver una respuesta estructurada en formato JSON.
 
-En esta etapa ya está resuelto el flujo básico desde la terminal: cargar el prompt principal, enviar la consulta al modelo, validar la respuesta JSON, enriquecer la salida con métricas de uso y mostrarla de forma legible.
+En esta etapa ya está resuelto el flujo básico desde la terminal: cargar el prompt principal, enviar la consulta al modelo, validar la respuesta JSON, enriquecer la salida con métricas de uso, registrar cada ejecución exitosa en CSV y mostrar la respuesta final de forma legible.
 
-La primera llamada real con OpenAI ya fue exitosa y ocurrió antes de implementar esta etapa de métricas. Esta documentación describe la integración actual, pero todavía no incluye resultados obtenidos en una ejecución real con las métricas habilitadas.
+La primera llamada real con OpenAI ya fue exitosa. Más abajo se documenta una única observación real con métricas del 2026-08-03, presentada solo como referencia puntual y no como benchmark.
 
 En la etapa actual, el contrato de respuesta incluye:
 
@@ -14,13 +14,13 @@ En la etapa actual, el contrato de respuesta incluye:
 - Una estimación de confianza.
 - Acciones recomendadas.
 
-La persistencia en CSV, la comparación automática entre prompts y otras extensiones todavía están pendientes.
+La comparación automática entre prompts y otras extensiones todavía están pendientes.
 
 ## Estado del proyecto
 
 Proyecto en desarrollo.
 
-Actualmente se encuentra implementada la integración mínima con OpenAI, la carga del prompt few-shot principal, la validación local del contrato JSON de respuesta, el enriquecimiento local con métricas de uso y la ejecución desde CLI.
+Actualmente se encuentra implementada la integración mínima con OpenAI, la carga del prompt few-shot principal, la validación local del contrato JSON de respuesta, el enriquecimiento local con métricas de uso, la persistencia automática en CSV y la ejecución desde CLI.
 
 ## Tecnologías utilizadas
 
@@ -102,8 +102,7 @@ La aplicación puede ejecutarse desde la terminal con:
 python -m src.run_query "No puedo acceder a mi cuenta"
 ```
 
-El comando carga `prompts/main_prompt.txt`, carga el archivo `.env` ubicado en la raíz del proyecto y obtiene `OPENAI_API_KEY` y `OPENAI_MODEL` desde el entorno o desde ese archivo. Luego realiza la llamada al modelo y valida localmente el JSON antes de imprimirlo.
-Todavía no se documentan resultados de una ejecución real con las métricas habilitadas.
+El comando carga `prompts/main_prompt.txt`, carga el archivo `.env` ubicado en la raíz del proyecto y obtiene `OPENAI_API_KEY` y `OPENAI_MODEL` desde el entorno o desde ese archivo. Luego realiza la llamada al modelo, valida localmente el JSON, genera las métricas, agrega una fila en `metrics/query_runs.csv` si la ejecución fue exitosa e imprime la salida enriquecida.
 
 ## Contrato JSON actual
 
@@ -189,6 +188,61 @@ Precios usados para `gpt-4.1-mini`:
 Fecha de verificación: `2026-08-03`.
 Fuente: documentación oficial de OpenAI para GPT-4.1 mini.
 
+## Persistencia CSV local
+
+Cada ejecución exitosa se registra automáticamente en:
+
+`metrics/query_runs.csv`
+
+`metrics/query_runs.csv` es un archivo local generado automáticamente y está ignorado por Git para evitar publicar consultas y respuestas por accidente.
+
+El archivo se crea en la primera ejecución exitosa. A partir de ese momento, cada nueva consulta exitosa agrega exactamente una fila.
+
+Columnas del CSV, en este orden:
+
+- `timestamp_utc`
+- `query`
+- `answer`
+- `confidence`
+- `actions_json`
+- `prompt_variant`
+- `requested_model`
+- `response_model`
+- `prompt_tokens`
+- `cached_prompt_tokens`
+- `completion_tokens`
+- `total_tokens`
+- `latency_ms`
+- `estimated_cost_usd`
+- `finish_reason`
+
+`actions_json` se guarda como JSON dentro de la celda, no como representación Python de lista.
+
+No conviene ejecutar ni publicar consultas con datos personales, secretos o información sensible sin anonimizar.
+
+## Observación real del 2026-08-03
+
+Se realizó una única ejecución real con métricas habilitadas el `2026-08-03`.
+
+Consulta observada:
+
+`"Realicé una compra digital, pero no recibí el correo de confirmación. ¿Qué debo hacer?"`
+
+Resultado observado:
+
+- `requested_model`: `gpt-4.1-mini`
+- `response_model`: `gpt-4.1-mini-2025-04-14`
+- `prompt_variant`: `few_shot`
+- `prompt_tokens`: `750`
+- `cached_prompt_tokens`: `0`
+- `completion_tokens`: `64`
+- `total_tokens`: `814`
+- `latency_ms`: `3903.69`
+- `estimated_cost_usd`: `0.0004024`
+- `finish_reason`: `stop`
+
+Esta fue una única ejecución y no constituye un benchmark. La latencia puede variar entre corridas. Además, esta observación ocurrió antes de agregar el escritor CSV y, por lo tanto, no forma parte del archivo generado automáticamente.
+
 ## Tests
 
 Los tests se ejecutan mediante:
@@ -197,7 +251,7 @@ Los tests se ejecutan mediante:
 python -m pytest
 ```
 
-El proyecto cuenta con tests automatizados en `pytest` para el contrato JSON, la integración simulada con OpenAI, la extracción de métricas, el cálculo de costos y el flujo de la CLI.
+El proyecto cuenta con tests automatizados en `pytest` para el contrato JSON, la integración simulada con OpenAI, la extracción de métricas, el cálculo de costos, la persistencia CSV y el flujo de la CLI.
 
 Actualmente se prueban:
 
@@ -209,6 +263,7 @@ Actualmente se prueban:
 - La llamada mínima al cliente de OpenAI sin usar la red.
 - La extracción de métricas, latencia y tokens sin llamadas reales.
 - El cálculo local de `estimated_cost_usd`.
+- La persistencia CSV, incluyendo encabezado, filas, columnas y datos Unicode.
 - La carga de `.env` y del prompt principal.
 - El flujo principal de CLI con éxito, salida enriquecida y errores controlados.
 
@@ -217,6 +272,7 @@ Actualmente se prueban:
 ```text
 pi/
 ├── metrics/
+│   └── query_runs.csv  # generado localmente e ignorado por Git
 ├── prompts/
 │   ├── main_prompt.txt
 │   └── zero_shot_prompt.txt
@@ -226,11 +282,13 @@ pi/
 │   ├── contract_validator.py
 │   ├── metrics.py
 │   ├── openai_client.py
+│   ├── run_recorder.py
 │   └── run_query.py
 ├── tests/
 │   ├── test_contract_validator.py
 │   ├── test_metrics.py
 │   ├── test_openai_client.py
+│   ├── test_run_recorder.py
 │   └── test_run_query.py
 ├── .env.example
 ├── .gitignore
@@ -254,4 +312,4 @@ El proyecto podrá incorporar posteriormente un mecanismo opcional de moderació
 
 ## Limitaciones actuales
 
-La aplicación todavía no exporta CSV, no ejecuta comparaciones automáticas entre zero-shot y few-shot y no incorpora moderación ni mecanismos adicionales de seguridad. Las métricas actuales se calculan localmente y aún no corresponden a un registro histórico persistido.
+La aplicación ya registra ejecuciones exitosas en un CSV local, pero todavía no ejecuta comparaciones automáticas entre zero-shot y few-shot, no permite seleccionar variantes de prompt desde la CLI y no incorpora moderación ni mecanismos adicionales de seguridad.

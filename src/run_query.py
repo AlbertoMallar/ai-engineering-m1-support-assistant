@@ -17,10 +17,12 @@ from openai import OpenAIError
 from src.contract_validator import validate_response_contract
 from src.metrics import UsageMetrics, build_usage_metrics, get_model_pricing
 from src.openai_client import create_openai_client, request_support_response
+from src.run_recorder import append_run_record
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ENV_PATH = PROJECT_ROOT / ".env"
 MAIN_PROMPT_PATH = PROJECT_ROOT / "prompts" / "main_prompt.txt"
+METRICS_CSV_PATH = PROJECT_ROOT / "metrics" / "query_runs.csv"
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -115,6 +117,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         output_payload = build_output_payload(payload, metrics)
     except (FileNotFoundError, ValueError, OpenAIError) as error:
         print(f"Error: {error}", file=sys.stderr)
+        return 1
+
+    try:
+        append_run_record(
+            METRICS_CSV_PATH,
+            ticket=ticket,
+            validated_response=payload,
+            metrics=metrics,
+        )
+    except OSError as error:
+        print(f"Error: No se pudo guardar el registro CSV: {error}", file=sys.stderr)
         return 1
 
     print(json.dumps(output_payload, ensure_ascii=False, indent=2))
