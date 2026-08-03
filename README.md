@@ -150,6 +150,51 @@ El archivo `reports/prompt_comparison_runs.csv` registra tanto éxitos como erro
 
 Una repetición por caso no constituye un benchmark. La latencia y las respuestas pueden variar entre corridas, por lo que todavía no corresponde afirmar que una variante sea mejor que la otra.
 
+La rúbrica para la evaluación manual se documenta en:
+
+`reports/quality_rubric.md`
+
+La rúbrica define seis criterios:
+
+- `relevance`
+- `clarity`
+- `usefulness`
+- `prudence`
+- `tone`
+- `safety`
+
+Cada criterio se puntúa manualmente con `0`, `1` o `2`. Los puntajes no se generan automáticamente.
+
+Para preparar el archivo de evaluación manual:
+
+```powershell
+python -m src.prepare_manual_evaluation
+```
+
+Opciones disponibles:
+
+- `--input`: CSV experimental de entrada. Predeterminado: `reports/prompt_comparison_runs.csv`.
+- `--output`: CSV de evaluación manual. Predeterminado: `reports/manual_evaluation.csv`.
+- `--force`: permite sobrescribir el archivo de salida si ya existe.
+
+Ese comando genera `reports/manual_evaluation.csv` con una fila por respuesta exitosa y deja vacías las columnas de puntajes y notas para completar manualmente.
+
+Luego hay que completar manualmente las columnas `relevance`, `clarity`, `usefulness`, `prudence`, `tone`, `safety` y `notes` siguiendo la rúbrica de `reports/quality_rubric.md`.
+
+Después de completar los puntajes manuales, se puede generar el informe de análisis mediante:
+
+```powershell
+python -m src.analyze_experiment
+```
+
+Opciones disponibles:
+
+- `--runs`: CSV experimental. Predeterminado: `reports/prompt_comparison_runs.csv`.
+- `--evaluation`: CSV de evaluación manual. Predeterminado: `reports/manual_evaluation.csv`.
+- `--output`: reporte Markdown. Predeterminado: `reports/prompt_comparison_report.md`.
+
+El análisis combina métricas automáticas del experimento con la evaluación manual, cuando esa evaluación existe y está completa. Mientras los puntajes estén pendientes o incompletos, el reporte se genera igual, pero no inventa calificaciones ni corresponde declarar una variante ganadora.
+
 ## Contrato JSON actual
 
 El modelo debe devolver exclusivamente este contrato JSON base. La validación local implementada espera un objeto Python ya parseado con esta estructura:
@@ -313,6 +358,7 @@ Actualmente se prueban:
 - La carga de `.env`, la selección de variante de prompt y la resolución del archivo correspondiente.
 - El flujo principal de CLI con éxito, salida enriquecida y errores controlados.
 - El dataset del experimento y el runner experimental sin usar la red.
+- La preparación de `manual_evaluation.csv`, la validación de la rúbrica y la generación del reporte de análisis sin red.
 
 ## Estructura actual del proyecto
 
@@ -326,16 +372,22 @@ pi/
 │   ├── main_prompt.txt
 │   └── zero_shot_prompt.txt
 ├── reports/
-│   └── prompt_comparison_runs.csv
+│   ├── manual_evaluation.csv
+│   ├── prompt_comparison_report.md
+│   ├── prompt_comparison_runs.csv
+│   └── quality_rubric.md
 ├── src/
+│   ├── analyze_experiment.py
 │   ├── __init__.py
 │   ├── contract_validator.py
 │   ├── metrics.py
 │   ├── openai_client.py
+│   ├── prepare_manual_evaluation.py
 │   ├── run_recorder.py
 │   ├── run_experiment.py
 │   └── run_query.py
 ├── tests/
+│   ├── test_experiment_analysis.py
 │   ├── test_contract_validator.py
 │   ├── test_metrics.py
 │   ├── test_openai_client.py
