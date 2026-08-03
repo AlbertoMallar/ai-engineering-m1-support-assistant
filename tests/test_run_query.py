@@ -68,6 +68,51 @@ def test_parse_args_accepts_multiple_words() -> None:
     args = run_query.parse_args(["No", "puedo", "acceder"])
 
     assert args.query == ["No", "puedo", "acceder"]
+    assert args.prompt_variant == "few_shot"
+
+
+def test_parse_args_accepts_explicit_few_shot_variant() -> None:
+    args = run_query.parse_args(
+        ["--prompt-variant", "few_shot", "No", "puedo", "acceder"]
+    )
+
+    assert args.prompt_variant == "few_shot"
+    assert args.query == ["No", "puedo", "acceder"]
+
+
+def test_parse_args_accepts_explicit_zero_shot_variant() -> None:
+    args = run_query.parse_args(
+        ["--prompt-variant", "zero_shot", "No", "puedo", "acceder"]
+    )
+
+    assert args.prompt_variant == "zero_shot"
+    assert args.query == ["No", "puedo", "acceder"]
+
+
+def test_parse_args_rejects_unknown_prompt_variant(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as error:
+        run_query.parse_args(["--prompt-variant", "otro", "Consulta"])
+
+    captured_output = capsys.readouterr()
+
+    assert error.value.code == 2
+    assert "--prompt-variant" in captured_output.err
+    assert "invalid choice" in captured_output.err
+
+
+@pytest.mark.parametrize(
+    ("prompt_variant", "expected_path"),
+    [
+        ("few_shot", run_query.PROMPT_PATHS["few_shot"]),
+        ("zero_shot", run_query.PROMPT_PATHS["zero_shot"]),
+    ],
+)
+def test_resolve_prompt_path_returns_expected_path(
+    prompt_variant: str, expected_path: Path
+) -> None:
+    assert run_query.resolve_prompt_path(prompt_variant) == expected_path
 
 
 def test_load_required_env_returns_values(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -215,12 +260,36 @@ def test_build_output_payload_returns_enriched_json_without_mutation() -> None:
     assert payload["actions"] is not validated_response["actions"]
 
 
+@pytest.mark.parametrize(
+    ("argv", "expected_prompt_variant", "expected_prompt_path"),
+    [
+        (
+            ["No", "puedo", "entrar"],
+            "few_shot",
+            run_query.PROMPT_PATHS["few_shot"],
+        ),
+        (
+            ["--prompt-variant", "few_shot", "No", "puedo", "entrar"],
+            "few_shot",
+            run_query.PROMPT_PATHS["few_shot"],
+        ),
+        (
+            ["--prompt-variant", "zero_shot", "No", "puedo", "entrar"],
+            "zero_shot",
+            run_query.PROMPT_PATHS["zero_shot"],
+        ),
+    ],
+)
 def test_main_returns_zero_prints_json_and_records_csv_once(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    expected_prompt_variant: str,
+    expected_prompt_path: Path,
 ) -> None:
     captured: dict[str, object] = {}
     completion_result = make_completion_result()
-    usage_metrics = make_usage_metrics()
+    usage_metrics = make_usage_metrics(prompt_variant=expected_prompt_variant)
     record_calls: list[dict[str, object]] = []
 
     def fake_create_openai_client(api_key: str) -> object:
@@ -249,6 +318,10 @@ def test_main_returns_zero_prints_json_and_records_csv_once(
         captured["prompt_variant"] = prompt_variant
         return usage_metrics
 
+    def fake_load_prompt(prompt_path: Path) -> str:
+        captured["prompt_path"] = prompt_path
+        return f"prompt {expected_prompt_variant}"
+
     def fake_append_run_record(
         csv_path: Path,
         *,
@@ -266,7 +339,7 @@ def test_main_returns_zero_prints_json_and_records_csv_once(
         )
 
     monkeypatch.setattr(run_query, "load_required_env", lambda: ("sk-test", "gpt-4.1-mini"))
-    monkeypatch.setattr(run_query, "load_prompt", lambda prompt_path: "prompt principal")
+    monkeypatch.setattr(run_query, "load_prompt", fake_load_prompt)
     monkeypatch.setattr(run_query, "create_openai_client", fake_create_openai_client)
     monkeypatch.setattr(
         run_query, "request_support_response", fake_request_support_response
@@ -274,16 +347,17 @@ def test_main_returns_zero_prints_json_and_records_csv_once(
     monkeypatch.setattr(run_query, "build_usage_metrics", fake_build_usage_metrics)
     monkeypatch.setattr(run_query, "append_run_record", fake_append_run_record)
 
-    exit_code = run_query.main(["No", "puedo", "entrar"])
+    exit_code = run_query.main(argv)
     captured_output = capsys.readouterr()
 
     assert exit_code == 0
     assert captured["api_key"] == "sk-test"
     assert captured["model"] == "gpt-4.1-mini"
-    assert captured["system_prompt"] == "prompt principal"
+    assert captured["prompt_path"] == expected_prompt_path
+    assert captured["system_prompt"] == f"prompt {expected_prompt_variant}"
     assert captured["ticket"] == "No puedo entrar"
     assert captured["metrics_result"] == completion_result
-    assert captured["prompt_variant"] == "few_shot"
+    assert captured["prompt_variant"] == expected_prompt_variant
     assert record_calls == [
         {
             "csv_path": run_query.METRICS_CSV_PATH,
@@ -305,7 +379,7 @@ def test_main_returns_zero_prints_json_and_records_csv_once(
             "metrics": {
                 "requested_model": "gpt-4.1-mini",
                 "response_model": "gpt-4.1-mini-2025-04-14",
-                "prompt_variant": "few_shot",
+                "prompt_variant": expected_prompt_variant,
                 "prompt_tokens": 120,
                 "cached_prompt_tokens": 80,
                 "completion_tokens": 20,
