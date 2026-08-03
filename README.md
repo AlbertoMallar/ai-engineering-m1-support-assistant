@@ -100,7 +100,16 @@ La aplicación puede ejecutarse desde la terminal con:
 python -m src.run_query "No puedo acceder a mi cuenta"
 ```
 
-El comando carga `prompts/main_prompt.txt`, carga el archivo `.env` ubicado en la raíz del proyecto y obtiene `OPENAI_API_KEY` y `OPENAI_MODEL` desde el entorno o desde ese archivo. Luego realiza la llamada al modelo, valida localmente el JSON, genera las métricas, agrega una fila en `metrics/query_runs.csv` si la ejecución fue exitosa e imprime la salida enriquecida.
+También puede ejecutarse con la variante elegida de forma explícita:
+
+```powershell
+python -m src.run_query --prompt-variant few_shot "No puedo acceder a mi cuenta"
+python -m src.run_query --prompt-variant zero_shot "No puedo acceder a mi cuenta"
+```
+
+Si no se informa `--prompt-variant`, la aplicación usa `few_shot` por defecto.
+
+El comando carga `prompts/main_prompt.txt` para `few_shot` o `prompts/zero_shot_prompt.txt` para `zero_shot`, carga el archivo `.env` ubicado en la raíz del proyecto y obtiene `OPENAI_API_KEY` y `OPENAI_MODEL` desde el entorno o desde ese archivo. Luego realiza la llamada al modelo, valida localmente el JSON, genera las métricas, agrega una fila en `metrics/query_runs.csv` si la ejecución fue exitosa e imprime la salida enriquecida.
 
 ## Contrato JSON actual
 
@@ -262,7 +271,7 @@ Actualmente se prueban:
 - La extracción de métricas, latencia y tokens sin llamadas reales.
 - El cálculo local de `estimated_cost_usd`.
 - La persistencia CSV, incluyendo encabezado, filas, columnas y datos Unicode.
-- La carga de `.env` y del prompt principal.
+- La carga de `.env`, la selección de variante de prompt y la resolución del archivo correspondiente.
 - El flujo principal de CLI con éxito, salida enriquecida y errores controlados.
 
 ## Estructura actual del proyecto
@@ -310,4 +319,4 @@ El proyecto podrá incorporar posteriormente un mecanismo opcional de moderació
 
 ## Limitaciones actuales
 
-La aplicación ya registra ejecuciones exitosas en un CSV local, pero todavía no ejecuta comparaciones automáticas entre zero-shot y few-shot, no permite seleccionar variantes de prompt desde la CLI y no incorpora moderación ni mecanismos adicionales de seguridad.
+La aplicación ya registra ejecuciones exitosas en un CSV local, pero todavía no ejecuta comparaciones automáticas entre zero-shot y few-shot y no incorpora moderación ni mecanismos adicionales de seguridad.

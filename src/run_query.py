@@ -21,14 +21,24 @@ from src.run_recorder import append_run_record
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ENV_PATH = PROJECT_ROOT / ".env"
-MAIN_PROMPT_PATH = PROJECT_ROOT / "prompts" / "main_prompt.txt"
 METRICS_CSV_PATH = PROJECT_ROOT / "metrics" / "query_runs.csv"
+DEFAULT_PROMPT_VARIANT = "few_shot"
+PROMPT_PATHS = {
+    "zero_shot": PROJECT_ROOT / "prompts" / "zero_shot_prompt.txt",
+    "few_shot": PROJECT_ROOT / "prompts" / "main_prompt.txt",
+}
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """Parse CLI arguments for the support query."""
     parser = argparse.ArgumentParser(
         description="Procesa una consulta de soporte con OpenAI."
+    )
+    parser.add_argument(
+        "--prompt-variant",
+        choices=tuple(PROMPT_PATHS),
+        default=DEFAULT_PROMPT_VARIANT,
+        help="Variante de prompt a usar. Predeterminada: few_shot.",
     )
     parser.add_argument(
         "query",
@@ -65,6 +75,15 @@ def load_prompt(prompt_path: Path) -> str:
     return prompt
 
 
+def resolve_prompt_path(prompt_variant: str) -> Path:
+    """Resolve the selected prompt variant to a safe project path."""
+    prompt_path = PROMPT_PATHS.get(prompt_variant)
+    if prompt_path is None:
+        raise ValueError(f"Variante de prompt no soportada: {prompt_variant}")
+
+    return prompt_path
+
+
 def parse_and_validate_response(raw_content: str) -> dict[str, Any]:
     """Parse a raw model response and validate the expected contract."""
     try:
@@ -99,12 +118,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         ticket = " ".join(args.query)
+        prompt_variant = args.prompt_variant
         if not ticket.strip():
             raise ValueError("La consulta no puede estar vacía.")
 
         api_key, model = load_required_env()
         get_model_pricing(model)
-        system_prompt = load_prompt(MAIN_PROMPT_PATH)
+        system_prompt = load_prompt(resolve_prompt_path(prompt_variant))
         client = create_openai_client(api_key)
         result = request_support_response(
             client,
@@ -113,7 +133,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ticket=ticket,
         )
         payload = parse_and_validate_response(result.raw_content)
-        metrics = build_usage_metrics(result, prompt_variant="few_shot")
+        metrics = build_usage_metrics(result, prompt_variant=prompt_variant)
         output_payload = build_output_payload(payload, metrics)
     except (FileNotFoundError, ValueError, OpenAIError) as error:
         print(f"Error: {error}", file=sys.stderr)
