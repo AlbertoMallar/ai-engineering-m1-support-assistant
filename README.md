@@ -45,11 +45,9 @@ Los tests automatizados no requieren una API key y no realizan llamadas de red.
 ### 1. Clonar el repositorio
 
 ```powershell
-git clone URL_DEL_REPOSITORIO
-cd NOMBRE_DEL_REPOSITORIO
+git clone https://github.com/AlbertoMallar/ai-engineering-m1-support-assistant.git
+cd ai-engineering-m1-support-assistant
 ```
-
-La URL y el nombre definitivos se agregarán cuando el repositorio se publique en GitHub.
 
 ### 2. Crear un entorno virtual
 
