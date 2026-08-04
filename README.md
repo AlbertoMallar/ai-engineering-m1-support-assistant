@@ -113,6 +113,8 @@ Si no se informa `--prompt-variant`, la aplicación usa `few_shot` por defecto.
 
 El comando carga `prompts/main_prompt.txt` para `few_shot` o `prompts/zero_shot_prompt.txt` para `zero_shot`, carga el archivo `.env` ubicado en la raíz del proyecto y obtiene `OPENAI_API_KEY` y `OPENAI_MODEL` desde el entorno o desde ese archivo. Luego realiza la llamada al modelo, valida localmente el JSON, genera las métricas, agrega una fila en `metrics/query_runs.csv` si la ejecución fue exitosa e imprime la salida enriquecida.
 
+En `python -m src.run_query`, la consulta pasa primero por una guardia local de seguridad. Si la entrada contiene datos sensibles detectables, la CLI redacta esos fragmentos antes de enviarlos al modelo y también antes de cualquier persistencia. Si la entrada queda bloqueada por la guardia, no se crea el cliente ni se consume API. Después de validar el contrato JSON de la respuesta, la CLI vuelve a evaluar la salida y, si detecta contenido no soportado o inseguro, la reemplaza por un fallback compatible con el contrato. En esta etapa solo se persiste contenido seguro o sanitizado.
+
 ## Experimento reproducible
 
 El proyecto incluye un runner experimental para comparar `zero_shot` y `few_shot` con el mismo conjunto de tickets sintéticos.
@@ -359,6 +361,7 @@ Actualmente se prueban:
 - El flujo principal de CLI con éxito, salida enriquecida y errores controlados.
 - El dataset del experimento y el runner experimental sin usar la red.
 - La preparación de `manual_evaluation.csv`, la validación de la rúbrica y la generación del reporte de análisis sin red.
+- La guardia local heurística para entradas, salidas, redacción sensible y fallbacks compatibles con el contrato.
 
 ## Estructura actual del proyecto
 
@@ -385,7 +388,8 @@ pi/
 │   ├── prepare_manual_evaluation.py
 │   ├── run_recorder.py
 │   ├── run_experiment.py
-│   └── run_query.py
+│   ├── run_query.py
+│   └── safety_guard.py
 ├── tests/
 │   ├── test_experiment_analysis.py
 │   ├── test_contract_validator.py
@@ -393,7 +397,8 @@ pi/
 │   ├── test_openai_client.py
 │   ├── test_run_experiment.py
 │   ├── test_run_recorder.py
-│   └── test_run_query.py
+│   ├── test_run_query.py
+│   └── test_safety_guard.py
 ├── .env.example
 ├── .gitignore
 ├── README.md
@@ -412,8 +417,16 @@ El runner experimental permite comparar ambas variantes con tickets sintéticos 
 
 ## Seguridad
 
-El proyecto podrá incorporar posteriormente un mecanismo opcional de moderación o fallback para entradas adversariales.
+El proyecto ya cuenta con un núcleo local y completamente offline para evaluar entradas y salidas con heurísticas determinísticas. Más adelante podrá sumarse una moderación remota complementaria.
+
+## Guardia local de seguridad
+
+La guardia local de seguridad ya está integrada en `python -m src.run_query` y evalúa consultas de entrada antes de la llamada al modelo y salidas ya validadas antes de mostrarlas o persistirlas.
+
+En esta etapa detecta intentos evidentes de prompt injection, redacta algunos datos sensibles frecuentes, marca afirmaciones no verificadas, bloquea promesas de seguimiento no soportadas y puede generar fallbacks compatibles con el contrato JSON `{answer, confidence, actions}`. Las entradas marcadas se redactan antes de enviarse y las respuestas bloqueadas se reemplazan por fallbacks seguros.
+
+`python -m src.run_experiment` todavía no aplica esta guardia para conservar la comparación experimental existente. Sigue siendo una capa heurística, local y limitada, por lo que no garantiza seguridad completa y puede producir falsos positivos o falsos negativos. La moderación remota se incorporará en una etapa posterior.
 
 ## Limitaciones actuales
 
-La aplicación ya registra ejecuciones exitosas en un CSV local y cuenta con un runner experimental reproducible, pero todavía faltan agregación estadística, evaluación de calidad y moderación o mecanismos adicionales de seguridad.
+La aplicación ya registra ejecuciones exitosas en CSV, cuenta con un runner experimental reproducible, agregación estadística, evaluación manual de calidad y una guardia local heurística offline integrada en la CLI principal. Todavía faltan aplicar esa guardia al runner experimental y sumar una moderación remota complementaria.
