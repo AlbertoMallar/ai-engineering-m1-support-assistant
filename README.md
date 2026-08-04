@@ -359,6 +359,7 @@ Actualmente se prueban:
 - El flujo principal de CLI con éxito, salida enriquecida y errores controlados.
 - El dataset del experimento y el runner experimental sin usar la red.
 - La preparación de `manual_evaluation.csv`, la validación de la rúbrica y la generación del reporte de análisis sin red.
+- La guardia local heurística para entradas, salidas, redacción sensible y fallbacks compatibles con el contrato.
 
 ## Estructura actual del proyecto
 
@@ -385,7 +386,8 @@ pi/
 │   ├── prepare_manual_evaluation.py
 │   ├── run_recorder.py
 │   ├── run_experiment.py
-│   └── run_query.py
+│   ├── run_query.py
+│   └── safety_guard.py
 ├── tests/
 │   ├── test_experiment_analysis.py
 │   ├── test_contract_validator.py
@@ -393,7 +395,8 @@ pi/
 │   ├── test_openai_client.py
 │   ├── test_run_experiment.py
 │   ├── test_run_recorder.py
-│   └── test_run_query.py
+│   ├── test_run_query.py
+│   └── test_safety_guard.py
 ├── .env.example
 ├── .gitignore
 ├── README.md
@@ -412,8 +415,16 @@ El runner experimental permite comparar ambas variantes con tickets sintéticos 
 
 ## Seguridad
 
-El proyecto podrá incorporar posteriormente un mecanismo opcional de moderación o fallback para entradas adversariales.
+El proyecto ya cuenta con un núcleo local y completamente offline para evaluar entradas y salidas con heurísticas determinísticas. Más adelante podrá sumarse una moderación remota complementaria.
+
+## Guardia local de seguridad
+
+La guardia local de seguridad evalúa consultas de entrada y salidas ya validadas antes de una futura integración con el flujo principal.
+
+En esta etapa detecta intentos evidentes de prompt injection, redacta algunos datos sensibles frecuentes, marca afirmaciones no verificadas, bloquea promesas de seguimiento no soportadas y puede generar fallbacks compatibles con el contrato JSON `{answer, confidence, actions}`.
+
+Todavía no está integrada a `python -m src.run_query` ni a `python -m src.run_experiment`. Sigue siendo una capa heurística, local y limitada, por lo que no garantiza seguridad completa y puede producir falsos positivos o falsos negativos. La moderación remota se incorporará en una etapa posterior.
 
 ## Limitaciones actuales
 
-La aplicación ya registra ejecuciones exitosas en un CSV local y cuenta con un runner experimental reproducible, pero todavía faltan agregación estadística, evaluación de calidad y moderación o mecanismos adicionales de seguridad.
+La aplicación ya registra ejecuciones exitosas en CSV, cuenta con un runner experimental reproducible, agregación estadística, evaluación manual de calidad y una guardia local heurística offline. Todavía faltan integrar efectivamente esa guardia al flujo principal y sumar una moderación remota complementaria.
