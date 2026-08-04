@@ -344,6 +344,12 @@ Los tests se ejecutan mediante:
 python -m pytest
 ```
 
+## Integración continua
+
+GitHub Actions ejecuta automáticamente la suite de tests en cada `push` a `main` y en cada `pull request` dirigido a `main`.
+
+El workflow usa Python 3.12, corre `python -m pytest -p no:cacheprovider`, no realiza llamadas reales a OpenAI y ayuda a detectar regresiones antes de integrar cambios.
+
 El proyecto cuenta con tests automatizados en `pytest` para el contrato JSON, la integración simulada con OpenAI, la extracción de métricas, el cálculo de costos, la persistencia CSV y el flujo de la CLI.
 
 Actualmente se prueban:
